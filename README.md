@@ -43,6 +43,19 @@ Call `feed(str)` and `finish()` directly if the producer is callback-based.
 snapshot. The renderer never opens links, submits forms to a server, or invokes
 tools on its own.
 
+### Optional: live generation
+
+With an OpenUI Gateway key in the `THESYS_API_KEY` environment variable:
+
+```sh
+textual-openui --model openai/gpt-5 --live "Show a shift dashboard with an incident table"
+```
+
+This uses the [OpenUI Gateway Chat Completions endpoint](https://www.openui.com/docs/gateway/api/chat-completions)
+with a small prompt for the supported components. Model output streams into the
+same renderer. This is a one-shot preview: the host event panel does not send a
+follow-up request. Use the offline demo when no key is available.
+
 ## Coverage
 
 | Area | Implemented |

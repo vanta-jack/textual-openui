@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
+from collections.abc import AsyncIterator, Callable
 from importlib.resources import files
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Footer, Static
 
+from .live import completions
 from .renderer import OpenUI
 
 
@@ -32,11 +36,13 @@ class Demo(App):
     Footer { background: #173244; color: #a9ebeb; }
     """
 
-    def __init__(self, source: str, *, delay: float = 0.075, chunk_size: int = 14):
+    def __init__(self, source: str = "", *, delay: float = 0.075, chunk_size: int = 14,
+                 live: Callable[[], AsyncIterator[str]] | None = None):
         super().__init__()
         self.source = source
         self.delay = delay
         self.chunk_size = chunk_size
+        self.live = live
 
     def compose(self) -> ComposeResult:
         yield Static("◈  TEXTUAL OPENUI    /    NATIVE STREAM RENDERER", id="banner")
@@ -51,10 +57,28 @@ class Demo(App):
         yield Footer()
 
     def on_mount(self):
-        self.action_replay()
+        self._start_stream()
 
     def action_replay(self):
+        if self.live is None:
+            self._start_stream()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "replay" and self.live is not None:
+            return False
+        return super().check_action(action, parameters)
+
+    def _start_stream(self):
         self.run_worker(self._stream(), group="openui-stream", exclusive=True)
+
+    async def _chunks(self):
+        if self.live is not None:
+            async for chunk in self.live():
+                yield chunk
+        else:
+            for pos in range(0, len(self.source), self.chunk_size):
+                yield self.source[pos:pos + self.chunk_size]
+                await asyncio.sleep(self.delay)
 
     async def _stream(self):
         renderer = self.query_one(OpenUI)
@@ -62,16 +86,28 @@ class Demo(App):
         self.query_one("#events", Static).update("02   /   HOST EVENTS\n\nWaiting for an interaction.")
         display = self.query_one("#source", Static)
         status = self.query_one("#status", Static)
-        for pos in range(0, len(self.source), self.chunk_size):
-            chunk = self.source[pos:pos + self.chunk_size]
-            await renderer.feed(chunk)
-            end = pos + len(chunk)
-            status.update(f"●  STREAMING   {end:,} / {len(self.source):,} chars")
-            display.update(Text(self.source[:end][-900:]))
-            await asyncio.sleep(self.delay)
+        total, recent = 0, ""
+        status.update("●  WAITING FOR SOURCE")
+        failure = None
+        try:
+            async for chunk in self._chunks():
+                await renderer.feed(chunk)
+                total += len(chunk)
+                recent = (recent + chunk)[-900:]
+                target = f" / {len(self.source):,}" if self.live is None else ""
+                status.update(f"●  STREAMING   {total:,}{target} chars")
+                display.update(Text(recent))
+        except HTTPError as error:
+            failure = f"Gateway refused the request (HTTP {error.code})."
+        except (URLError, TimeoutError, ValueError, KeyError, TypeError):
+            failure = "Could not read the Gateway stream."
         await renderer.finish()
-        status.update(f"●  COMPLETE   {len(self.source):,} chars")
-        if renderer.errors:
+        if failure:
+            status.update(f"●  INTERRUPTED   {total:,} chars")
+            self.query_one("#events", Static).update(Text(failure))
+        else:
+            status.update(f"●  COMPLETE   {total:,} chars")
+        if not failure and renderer.errors:
             self.query_one("#events", Static).update(Text("\n".join(renderer.errors)))
 
     def on_open_ui_action_requested(self, event: OpenUI.ActionRequested):
@@ -88,9 +124,19 @@ def main():
     parser.add_argument("file", nargs="?", type=Path, help="OpenUI Lang file (default: bundled demo)")
     parser.add_argument("--delay", type=float, default=0.075, help="seconds between chunks")
     parser.add_argument("--chunk-size", type=int, default=14, help="characters per chunk")
+    parser.add_argument("--live", metavar="PROMPT", help="stream a response from OpenUI Gateway")
+    parser.add_argument("--model", help="OpenUI Gateway model used with --live")
     args = parser.parse_args()
     if args.delay < 0 or args.chunk_size < 1:
         parser.error("delay must be nonnegative and chunk size must be positive")
+    if args.live is not None:
+        api_key = os.environ.get("THESYS_API_KEY")
+        if args.file or not args.model or not api_key:
+            parser.error("--live requires --model and THESYS_API_KEY and cannot be used with a file")
+        Demo(live=lambda: completions(args.live, model=args.model, api_key=api_key)).run()
+        return
+    if args.model:
+        parser.error("--model requires --live")
     if args.file:
         source = args.file.read_text(encoding="utf-8")
     elif not sys.stdin.isatty():
