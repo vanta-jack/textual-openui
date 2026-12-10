@@ -1,0 +1,13 @@
+root = Stack([intro, metrics, traffic, queue, handoff])
+intro = Card([CardHeader("Night shift · Operations desk", "01:40 UTC   /   queue overview"), Callout("info", "Watch report", "Backlog is falling. Two incidents still need a human.")])
+metrics = Stack([Card([TextContent("OPEN INCIDENTS", "small"), TextContent("" + @Count(incidents), "large-heavy")]), Card([TextContent("ESCALATED", "small"), TextContent("" + @Count(@Filter(incidents, "status", "==", "Escalated")), "large-heavy")]), Card([TextContent("CHANGE WINDOW", "small"), TextContent("02:00 UTC", "large-heavy")])], "row")
+traffic = Card([CardHeader("Incoming alerts", "Last six intervals"), BarChart(["01:15", "01:20", "01:25", "01:30", "01:35", "01:40"], [Series("Alerts per interval", volume)])])
+volume = [18, 15, 16, 11, 8, 5]
+queue = Card([CardHeader("Incident queue", "Live references · use the arrow keys to move the row cursor"), Table([Col("ID", incidents.id), Col("Service", incidents.service), Col("Status", incidents.status)])])
+incidents = [{id: "INC-042", service: "Billing API", status: "Escalated"}, {id: "INC-043", service: "Search index", status: "Monitoring"}, {id: "INC-044", service: "Queue workers", status: "Resolved"}]
+$note = ""
+$priority = "normal"
+handoff = Card([CardHeader("Shift handoff", "Add a note, then queue it for the day team."), Form("handoff", actions, [noteField, priorityField])])
+noteField = FormControl("Handoff note", Input("note", "e.g. Watch billing retries", "text", null, $note))
+priorityField = FormControl("Priority", Select("priority", [SelectItem("normal", "Normal"), SelectItem("urgent", "Urgent")], "Select priority", null, $priority))
+actions = Buttons([Button("Queue handoff", @ToAssistant("Queue handoff", {note: $note, priority: $priority}), "primary"), Button("Reset form", Action([@Reset($note, $priority)]), "secondary")], "row")
