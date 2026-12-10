@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "textual-openui"
+version = "0.1.0"
+description = "Stream OpenUI Lang into native Textual widgets"
+requires-python = ">=3.10"
+dependencies = ["textual>=6,<9"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+textual-openui = "textual_openui.demo:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+textual_openui = ["*.openui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
