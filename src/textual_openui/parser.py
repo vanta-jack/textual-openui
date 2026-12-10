@@ -183,10 +183,16 @@ class _Reader:
             raise ParseError(f"expected an expression, got {kind}")
 
         if minimum < 8:
-            while self.accept("."):
-                if self.partial and self.kind == "end":
-                    return Expr("literal")
-                left = Expr("member", self.take("name"), (left,))
+            while self.kind in (".", "["):
+                if self.accept("."):
+                    if self.partial and self.kind == "end":
+                        return Expr("literal")
+                    left = Expr("member", self.take("name"), (left,))
+                else:
+                    self.take("[")
+                    index = self.expression()
+                    self.close("]")
+                    left = Expr("index", args=(left, index))
         while (precedence := _PRECEDENCE.get(self.kind, -1)) >= minimum:
             op = self.kind
             self.take(op)
